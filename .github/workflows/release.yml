@@ -1,0 +1,33 @@
+# Складає установник із частин (GitHub не приймає файлів понад 100 МБ), звіряє контрольну суму й публікує випуск.
+# Частини приходять у тимчасовій гілці upload/<версія> (tools/publish-installer.mjs) і прибираються разом із нею.
+name: Release
+on:
+  push:
+    branches: ['upload/**']
+    paths: ['ready.txt']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join and verify
+        run: |
+          version=$(sed -n 1p ready.txt)
+          sha=$(sed -n 2p ready.txt)
+          [[ "$version" =~ ^[0-9A-Za-z.-]+$ && "$sha" =~ ^[0-9a-f]{64}$ ]]
+          file="HouseMaker-Setup-$version.exe"
+          cat parts/* > "$file"
+          echo "$sha  $file" | tee "$file.sha256" | sha256sum -c
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "FILE=$file" >> "$GITHUB_ENV"
+      - name: Publish
+        run: |
+          gh release create "v$VERSION" "$FILE" "$FILE.sha256" --repo "$GITHUB_REPOSITORY" --target main --latest \
+            --title "House Maker $VERSION" --notes-file notes.md
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
